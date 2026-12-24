@@ -6,15 +6,23 @@ import {
   FolderOpen,
   HardDrive,
   Info,
+  Loader2,
   Lock,
   Plus,
+  Radar,
   Sliders,
   Trash2,
   X,
 } from "lucide-react";
 import { api } from "../api";
 import { formatBytes } from "../i18n";
-import type { AppConfig, CacheStats, ModelSource, SourceType } from "../types";
+import type {
+  AppConfig,
+  CacheStats,
+  DiscoveredModelDir,
+  ModelSource,
+  SourceType,
+} from "../types";
 
 interface SettingsModalProps {
   open: boolean;
@@ -51,6 +59,8 @@ export function SettingsModal({
   const [draft, setDraft] = useState<AppConfig>(config);
   const [editingSource, setEditingSource] = useState<ModelSource | null>(null);
   const [testing, setTesting] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [discoveredDirs, setDiscoveredDirs] = useState<DiscoveredModelDir[] | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
   const [appVersion, setAppVersion] = useState("2.0.0");
 
@@ -110,6 +120,40 @@ export function SettingsModal({
   const handleDeleteSource = async (id: string) => {
     const nextSources = draft.modelSources.filter((s) => s.id !== id);
     await persist({ ...draft, modelSources: nextSources });
+  };
+
+  const handleAutoScan = async () => {
+    setScanning(true);
+    try {
+      const found = await api.autoScanLocalModels();
+      setDiscoveredDirs(found);
+      if (found.length === 0) {
+        onNotify(t("scanNoneFound"));
+      }
+    } catch (err) {
+      onNotify(String(err), "error");
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleAddDiscovered = async (dir: DiscoveredModelDir) => {
+    const already = draft.modelSources.some(
+      (s) => s.type === "local" && s.path.toLowerCase() === dir.path.toLowerCase()
+    );
+    if (already) return;
+    const newSource: ModelSource = {
+      id: crypto.randomUUID(),
+      name: dir.name,
+      type: "local",
+      path: dir.path,
+      url: "",
+      username: "",
+      password: "",
+      subDirectory: "",
+      readOnly: false,
+    };
+    await persist({ ...draft, modelSources: [...draft.modelSources, newSource] });
   };
 
   const handleClearImageCache = async () => {
@@ -185,18 +229,82 @@ export function SettingsModal({
             {/* SOURCES TAB */}
             {tab === "sources" && !editingSource && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-zinc-500">
                     {draft.modelSources.length} {t("sources")}
                   </span>
-                  <button
-                    onClick={() => setEditingSource(emptySource())}
-                    className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    {t("addSource")}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleAutoScan}
+                      disabled={scanning}
+                      className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                    >
+                      {scanning ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Radar className="h-3.5 w-3.5" />
+                      )}
+                      {scanning ? t("scanning") : t("autoScan")}
+                    </button>
+                    <button
+                      onClick={() => setEditingSource(emptySource())}
+                      className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {t("addSource")}
+                    </button>
+                  </div>
                 </div>
+
+                {discoveredDirs && discoveredDirs.length > 0 && (
+                  <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 space-y-2 dark:border-indigo-900/50 dark:bg-indigo-950/20">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                        {t("scanFound")} ({discoveredDirs.length})
+                      </span>
+                      <button
+                        onClick={() => setDiscoveredDirs(null)}
+                        className="text-zinc-400 hover:text-zinc-600 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {discoveredDirs.map((dir) => {
+                        const added = draft.modelSources.some(
+                          (s) =>
+                            s.type === "local" &&
+                            s.path.toLowerCase() === dir.path.toLowerCase()
+                        );
+                        return (
+                          <div
+                            key={dir.path}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs dark:bg-zinc-900"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate font-medium text-zinc-800 dark:text-zinc-200">
+                                {dir.name}{" "}
+                                <span className="text-[10px] text-zinc-400 tabular-nums">
+                                  ({dir.modelCount})
+                                </span>
+                              </div>
+                              <div className="truncate text-[10px] text-zinc-400">
+                                {dir.path}
+                              </div>
+                            </div>
+                            <button
+                              disabled={added}
+                              onClick={() => handleAddDiscovered(dir)}
+                              className="shrink-0 rounded-md border border-zinc-200 px-2 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 cursor-pointer"
+                            >
+                              {added ? t("alreadyAdded") : t("addSource")}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   {draft.modelSources.map((src) => (

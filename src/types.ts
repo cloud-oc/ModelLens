@@ -200,6 +200,12 @@ export interface SubdirectoryItem {
   path: string;
 }
 
+export interface DiscoveredModelDir {
+  path: string;
+  name: string;
+  modelCount: number;
+}
+
 export interface CacheStats {
   metadataEntries: number;
   imageCacheBytes: number;

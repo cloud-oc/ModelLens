@@ -349,6 +349,20 @@ fn clear_metadata_cache(state: State<AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn auto_scan_local_models(
+    state: State<'_, AppState>,
+) -> Result<Vec<local_source::DiscoveredModelDir>, String> {
+    let extensions = state
+        .config
+        .lock()
+        .map(|c| c.supported_extensions.clone())
+        .unwrap_or_default();
+    tokio::task::spawn_blocking(move || local_source::auto_scan_local_models(&extensions))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
@@ -530,6 +544,7 @@ pub fn run() {
             hf_search_models,
             hf_get_model_detail,
             hf_download_file,
+            auto_scan_local_models,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModelLens");

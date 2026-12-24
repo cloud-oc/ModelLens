@@ -1,9 +1,18 @@
 use crate::models::{ModelItem, ModelMetadataUpdate, ModelSource, SubdirectoryItem};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredModelDir {
+    pub path: String,
+    pub name: String,
+    pub model_count: usize,
+}
 
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif"];
 const IMAGE_SUBDIRS: &[&str] = &[
@@ -22,6 +31,61 @@ pub fn normalize_path(p: &Path) -> String {
     p.to_string_lossy().replace('\\', "/")
 }
 
+fn infer_model_type_from_path(file: &str, ext: &str) -> String {
+    let lower = file.to_lowercase();
+    let segments: Vec<&str> = lower.split('/').collect();
+    let dir_part = if segments.len() > 1 {
+        segments[..segments.len() - 1].join("/")
+    } else {
+        String::new()
+    };
+    let file_name = segments.last().copied().unwrap_or("");
+
+    if dir_part.contains("lora") || dir_part.contains("lycoris") || file_name.contains("lora") {
+        return "LORA".into();
+    }
+    if dir_part.contains("checkpoint")
+        || dir_part.contains("diffusion_models")
+        || dir_part.contains("unet")
+    {
+        return "Checkpoint".into();
+    }
+    if dir_part.contains("vae") || file_name.contains("vae") {
+        return "VAE".into();
+    }
+    if dir_part.contains("controlnet") || file_name.contains("controlnet") {
+        return "ControlNet".into();
+    }
+    if dir_part.contains("embedding") || dir_part.contains("textual_inversion") {
+        return "Embedding".into();
+    }
+    if dir_part.contains("clip") || dir_part.contains("text_encoder") {
+        return "CLIP".into();
+    }
+    if dir_part.contains("upscale") || dir_part.contains("esrgan") {
+        return "Upscaler".into();
+    }
+    if dir_part.contains("audio") {
+        return "Audio".into();
+    }
+    if dir_part.contains("ipadapter") || dir_part.contains("ip-adapter") {
+        return "IP-Adapter".into();
+    }
+    if dir_part.contains("diffusers") {
+        return "Diffusers".into();
+    }
+    if dir_part.contains("hypernetwork") {
+        return "Hypernetwork".into();
+    }
+
+    let cleaned = ext.trim_start_matches('.').to_uppercase();
+    if cleaned.is_empty() {
+        "UNKNOWN".into()
+    } else {
+        cleaned
+    }
+}
+
 pub fn build_model_from_json(
     name: String,
     file: String,
@@ -38,14 +102,7 @@ pub fn build_model_from_json(
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            let cleaned = ext.trim_start_matches('.').to_uppercase();
-            if cleaned.is_empty() {
-                "UNKNOWN".to_string()
-            } else {
-                cleaned
-            }
-        });
+        .unwrap_or_else(|| infer_model_type_from_path(&file, ext));
 
     let base_model = raw_json
         .get("baseModel")
@@ -322,4 +379,135 @@ pub fn save_local_model_metadata(
         .map_err(|e| format!("Failed to write metadata json: {}", e))?;
 
     Ok(normalize_path(&target_json_path))
+}
+
+pub fn auto_scan_local_models(supported_extensions: &[String]) -> Vec<DiscoveredModelDir> {
+    let exts: HashSet<String> = supported_extensions
+        .iter()
+        .map(|e| e.to_lowercase())
+        .chain(std::iter::once(".gguf".to_string()))
+        .collect();
+
+    let mut roots: Vec<PathBuf> = Vec::new();
+
+    // Common user home paths (cross-platform)
+    if let Some(home) = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+    {
+        for sub in [
+            "ComfyUI/models",
+            "stable-diffusion-webui/models",
+            "sd-webui/models",
+            "Forge/models",
+            "Fooocus/models",
+            "Models",
+            "models",
+            "AI/Models",
+            "AI/models",
+            "Downloads",
+            "Documents",
+            ".cache/huggingface/hub",
+        ] {
+            let p = home.join(sub);
+            if p.is_dir() {
+                roots.push(p);
+            }
+        }
+    }
+
+    // On Windows, also check common top-level folders on drives C:..Z:
+    #[cfg(target_os = "windows")]
+    {
+        for letter in b'C'..=b'Z' {
+            let drive = PathBuf::from(format!("{}:\\", letter as char));
+            if !drive.exists() {
+                continue;
+            }
+            for sub in [
+                "ComfyUI\\models",
+                "ComfyUI_windows_portable\\ComfyUI\\models",
+                "stable-diffusion-webui\\models",
+                "sd-webui\\models",
+                "sd-webui-aki\\models",
+                "Forge\\models",
+                "webui_forge\\webui\\models",
+                "Fooocus\\models",
+                "AI\\Models",
+                "AI\\models",
+                "Models",
+                "models",
+                "SD\\models",
+                "AIGC\\models",
+            ] {
+                let p = drive.join(sub);
+                if p.is_dir() {
+                    roots.push(p);
+                }
+            }
+        }
+    }
+
+    // Deduplicate candidate roots
+    let mut seen_roots: HashSet<String> = HashSet::new();
+    let mut unique_roots: Vec<PathBuf> = Vec::new();
+    for r in roots {
+        let norm = normalize_path(&r).to_lowercase();
+        if seen_roots.insert(norm) {
+            unique_roots.push(r);
+        }
+    }
+
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+
+    for root in unique_roots {
+        let mut count = 0usize;
+        for entry in WalkDir::new(&root)
+            .max_depth(3)
+            .follow_links(false)
+            .into_iter()
+            .filter_map(|e| e.ok())
+        {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            if let Some(ext) = entry.path().extension().and_then(|e| e.to_str()) {
+                let dotted = format!(".{}", ext.to_lowercase());
+                if exts.contains(&dotted) {
+                    count += 1;
+                }
+            }
+        }
+        if count > 0 {
+            counts.insert(normalize_path(&root), count);
+        }
+    }
+
+    let mut results: Vec<DiscoveredModelDir> = counts
+        .into_iter()
+        .map(|(path, model_count)| {
+            let p = Path::new(&path);
+            let name = p
+                .parent()
+                .and_then(|par| par.file_name())
+                .and_then(|n| n.to_str())
+                .zip(p.file_name().and_then(|n| n.to_str()))
+                .map(|(par, cur)| {
+                    if cur.eq_ignore_ascii_case("models") {
+                        format!("{} ({})", par, cur)
+                    } else {
+                        cur.to_string()
+                    }
+                })
+                .unwrap_or_else(|| path.clone());
+            DiscoveredModelDir {
+                path,
+                name,
+                model_count,
+            }
+        })
+        .collect();
+
+    results.sort_by(|a, b| b.model_count.cmp(&a.model_count));
+    results
 }

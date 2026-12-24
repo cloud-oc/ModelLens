@@ -8,51 +8,48 @@ import {
   Lock,
   Plus,
   Settings,
-  Sparkles,
-  Sun,
-  Moon,
-  Monitor,
-  Languages,
+  Tag,
 } from "lucide-react";
 import type { ModelSource, SubdirectoryItem } from "../types";
 
-export type MainTab = "library" | "explore" | "huggingface";
+export type MainTab = "library" | "explore";
+
+export interface CategoryCount {
+  name: string;
+  count: number;
+}
 
 interface SidebarProps {
   activeTab: MainTab;
   sources: ModelSource[];
   activeSourceId: string | null;
+  categories: CategoryCount[];
+  activeCategory: string | undefined;
   subdirectories: SubdirectoryItem[];
   activeDirectory: string | null;
-  theme: "system" | "light" | "dark";
-  locale: "zh-CN" | "en-US";
   t: (key: string) => string;
   onSelectTab: (tab: MainTab) => void;
   onSelectSource: (id: string) => void;
+  onSelectCategory: (cat: string | undefined) => void;
   onSelectDirectory: (dir: string | null) => void;
   onOpenSettings: (tab?: "sources" | "general" | "cache" | "about") => void;
-  onCycleTheme: () => void;
-  onToggleLocale: () => void;
 }
 
 export function Sidebar({
   activeTab,
   sources,
   activeSourceId,
+  categories,
+  activeCategory,
   subdirectories,
   activeDirectory,
-  theme,
-  locale,
   t,
   onSelectTab,
   onSelectSource,
+  onSelectCategory,
   onSelectDirectory,
   onOpenSettings,
-  onCycleTheme,
-  onToggleLocale,
 }: SidebarProps) {
-  const ThemeIcon = theme === "dark" ? Moon : theme === "light" ? Sun : Monitor;
-
   return (
     <aside className="flex h-full w-60 shrink-0 flex-col border-r border-zinc-200/80 bg-zinc-50/70 dark:border-zinc-800/80 dark:bg-zinc-950/60 select-none">
       {/* Brand Header */}
@@ -71,40 +68,31 @@ export function Sidebar({
       </div>
 
       {/* Top-Level Tab Switcher */}
-      <div className="px-2.5 pt-3 pb-1 space-y-1">
-        <button
-          onClick={() => onSelectTab("library")}
-          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
-            activeTab === "library"
-              ? "bg-zinc-900 text-white shadow-xs dark:bg-white dark:text-zinc-950"
-              : "text-zinc-600 hover:bg-zinc-200/50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200"
-          }`}
-        >
-          <Library className="h-3.5 w-3.5" />
-          {t("navLibrary")}
-        </button>
-        <button
-          onClick={() => onSelectTab("explore")}
-          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
-            activeTab === "explore"
-              ? "bg-zinc-900 text-white shadow-xs dark:bg-white dark:text-zinc-950"
-              : "text-zinc-600 hover:bg-zinc-200/50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200"
-          }`}
-        >
-          <Compass className="h-3.5 w-3.5" />
-          {t("navExplore")}
-        </button>
-        <button
-          onClick={() => onSelectTab("huggingface")}
-          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
-            activeTab === "huggingface"
-              ? "bg-zinc-900 text-white shadow-xs dark:bg-white dark:text-zinc-950"
-              : "text-zinc-600 hover:bg-zinc-200/50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-200"
-          }`}
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          {t("navHuggingFace")}
-        </button>
+      <div className="px-2.5 pt-3 pb-1">
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 bg-zinc-200/40 p-1 dark:border-zinc-800 dark:bg-zinc-900/70">
+          <button
+            onClick={() => onSelectTab("library")}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all cursor-pointer ${
+              activeTab === "library"
+                ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+            }`}
+          >
+            <Library className="h-3.5 w-3.5" />
+            {t("navLibrary")}
+          </button>
+          <button
+            onClick={() => onSelectTab("explore")}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all cursor-pointer ${
+              activeTab === "explore"
+                ? "bg-white text-zinc-950 shadow-xs dark:bg-zinc-800 dark:text-white"
+                : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            {t("navExplore")}
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Navigation */}
@@ -161,6 +149,39 @@ export function Sidebar({
           )}
         </div>
 
+        {/* Dynamic Model Categories Section (only existing types) */}
+        {activeSourceId && categories.length > 0 && (
+          <div>
+            <div className="px-2 mb-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+                {t("categories")}
+              </span>
+            </div>
+            <div className="space-y-0.5">
+              {categories.map((cat) => {
+                const active = activeCategory === cat.name;
+                return (
+                  <button
+                    key={cat.name}
+                    onClick={() => onSelectCategory(active ? undefined : cat.name)}
+                    className={`w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors cursor-pointer ${
+                      active
+                        ? "bg-zinc-200/80 text-zinc-950 font-medium dark:bg-zinc-800/90 dark:text-white"
+                        : "text-zinc-600 hover:bg-zinc-200/40 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/40 dark:hover:text-zinc-200"
+                    }`}
+                  >
+                    <Tag className="h-3.5 w-3.5 shrink-0 opacity-65" />
+                    <span className="truncate flex-1">{cat.name}</span>
+                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500 tabular-nums">
+                      {cat.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Subdirectories Section */}
         {activeSourceId && (
           <div>
@@ -205,31 +226,14 @@ export function Sidebar({
       </div>
 
       {/* Footer Actions */}
-      <div className="flex items-center justify-between border-t border-zinc-200/60 dark:border-zinc-800/60 px-3 py-2.5">
+      <div className="border-t border-zinc-200/60 dark:border-zinc-800/60 px-3 py-2.5">
         <button
           onClick={() => onOpenSettings("general")}
-          className="flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors cursor-pointer"
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors cursor-pointer"
         >
           <Settings className="h-3.5 w-3.5" />
           <span>{t("settings")}</span>
         </button>
-
-        <div className="flex items-center gap-1">
-          <button
-            onClick={onToggleLocale}
-            title={locale === "zh-CN" ? "Switch to English" : "切换为简体中文"}
-            className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors cursor-pointer"
-          >
-            <Languages className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={onCycleTheme}
-            title={t("theme")}
-            className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 transition-colors cursor-pointer"
-          >
-            <ThemeIcon className="h-3.5 w-3.5" />
-          </button>
-        </div>
       </div>
     </aside>
   );

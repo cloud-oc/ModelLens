@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FolderPlus, Layers } from "lucide-react";
+import { FolderPlus, Layers, Radar } from "lucide-react";
 import { api } from "./api";
 import { createTranslator } from "./i18n";
-import { Sidebar, type MainTab } from "./components/Sidebar";
+import { Sidebar, type CategoryCount, type MainTab } from "./components/Sidebar";
 import { Toolbar } from "./components/Toolbar";
 import { ModelCard } from "./components/ModelCard";
 import { ModelListRow } from "./components/ModelListRow";
 import { DetailDrawer } from "./components/DetailDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { CrawlModal } from "./components/CrawlModal";
-import { CivitaiView } from "./components/CivitaiView";
-import { HuggingFaceView } from "./components/HuggingFaceView";
+import { ExploreView } from "./components/ExploreView";
 import type {
   AppConfig,
   CivitaiModelSummary,
@@ -53,6 +52,7 @@ export function App() {
   const [subdirectories, setSubdirectories] = useState<SubdirectoryItem[]>([]);
   const [activeDirectory, setActiveDirectory] = useState<string | null>(null);
   const [models, setModels] = useState<ModelItem[]>([]);
+  const [categories, setCategories] = useState<CategoryCount[]>([]);
   const [filterOptions, setFilterOptions] = useState<FilterOptions>({
     modelTypes: [],
     baseModels: [],
@@ -175,10 +175,21 @@ export function App() {
       const list = await api.listModels(activeSourceId, activeDirectory, filters);
       setModels(list);
 
-      // Update filter options when no filters are active
+      // Update filter options & dynamic sidebar categories when no filters are active
       if (!filters.search && !filters.modelType && !filters.baseModel && !filters.tag) {
         const opts = await api.extractFilterOptions(list);
         setFilterOptions(opts);
+
+        const countMap = new Map<string, number>();
+        for (const m of list) {
+          if (m.modelType) {
+            countMap.set(m.modelType, (countMap.get(m.modelType) || 0) + 1);
+          }
+        }
+        const sortedCats: CategoryCount[] = Array.from(countMap.entries())
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+        setCategories(sortedCats);
       }
 
       // Keep selectedModel fresh if still present
@@ -211,18 +222,6 @@ export function App() {
     } catch (err) {
       notify(String(err), "error");
     }
-  };
-
-  const handleCycleTheme = () => {
-    const order: AppConfig["theme"][] = ["system", "light", "dark"];
-    const nextTheme = order[(order.indexOf(config.theme) + 1) % order.length];
-    handleSaveConfig({ ...config, theme: nextTheme });
-  };
-
-  const handleToggleLocale = () => {
-    const nextLocale: AppConfig["locale"] =
-      config.locale === "zh-CN" ? "en-US" : "zh-CN";
-    handleSaveConfig({ ...config, locale: nextLocale });
   };
 
   const handleCopyTrigger = (trigger: string) => {
@@ -276,6 +275,43 @@ export function App() {
     notify(exists ? t("civitaiBookmarkRemoved") : t("civitaiBookmarkAdded"));
   };
 
+  const handleQuickAutoScan = async () => {
+    try {
+      const found = await api.autoScanLocalModels();
+      if (found.length === 0) {
+        notify(t("scanNoneFound"));
+        return;
+      }
+      const newSources = found
+        .filter(
+          (d) =>
+            !config.modelSources.some(
+              (s) => s.type === "local" && s.path.toLowerCase() === d.path.toLowerCase()
+            )
+        )
+        .map((d) => ({
+          id: crypto.randomUUID(),
+          name: d.name,
+          type: "local" as const,
+          path: d.path,
+          url: "",
+          username: "",
+          password: "",
+          subDirectory: "",
+          readOnly: false,
+        }));
+      if (newSources.length > 0) {
+        await handleSaveConfig({
+          ...config,
+          modelSources: [...config.modelSources, ...newSources],
+        });
+        notify(`${t("scanFound")}: ${newSources.length}`);
+      }
+    } catch (err) {
+      notify(String(err), "error");
+    }
+  };
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#fafafa] text-zinc-900 dark:bg-[#0b0c0e] dark:text-zinc-100">
       {/* Left Sidebar */}
@@ -283,44 +319,42 @@ export function App() {
         activeTab={activeTab}
         sources={config.modelSources}
         activeSourceId={activeSourceId}
+        categories={categories}
+        activeCategory={filters.modelType}
         subdirectories={subdirectories}
         activeDirectory={activeDirectory}
-        theme={config.theme}
-        locale={config.locale}
         t={t}
         onSelectTab={setActiveTab}
         onSelectSource={(id) => {
           setActiveSourceId(id);
+          setFilters({});
+          setActiveTab("library");
+        }}
+        onSelectCategory={(cat) => {
+          setFilters((prev) => ({ ...prev, modelType: cat }));
           setActiveTab("library");
         }}
         onSelectDirectory={(dir) => {
           setActiveDirectory(dir);
+          setFilters((prev) => ({ ...prev, modelType: undefined }));
           setActiveTab("library");
         }}
         onOpenSettings={(tab = "sources") => {
           setSettingsTab(tab);
           setSettingsOpen(true);
         }}
-        onCycleTheme={handleCycleTheme}
-        onToggleLocale={handleToggleLocale}
       />
 
       {activeTab === "explore" ? (
-        <CivitaiView
-          apiKey={config.civitaiApiKey}
-          username={config.civitaiUsername}
-          bookmarks={config.civitaiBookmarks}
-          localSources={localSources}
-          t={t}
-          onSaveAccount={handleSaveCivitaiAccount}
-          onToggleBookmark={handleToggleCivitaiBookmark}
-          onNotify={notify}
-        />
-      ) : activeTab === "huggingface" ? (
-        <HuggingFaceView
+        <ExploreView
+          civitaiApiKey={config.civitaiApiKey}
+          civitaiUsername={config.civitaiUsername}
+          civitaiBookmarks={config.civitaiBookmarks}
           hfToken={config.hfToken}
           localSources={localSources}
           t={t}
+          onSaveCivitaiAccount={handleSaveCivitaiAccount}
+          onToggleCivitaiBookmark={handleToggleCivitaiBookmark}
           onSaveHfToken={async (token) => {
             await handleSaveConfig({ ...config, hfToken: token });
           }}
@@ -359,16 +393,25 @@ export function App() {
               <p className="mt-1.5 max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
                 {t("noSourcesDesc")}
               </p>
-              <button
-                onClick={() => {
-                  setSettingsTab("sources");
-                  setSettingsOpen(true);
-                }}
-                className="mt-5 flex items-center gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
-              >
-                <FolderPlus className="h-4 w-4" />
-                {t("addSource")}
-              </button>
+              <div className="mt-5 flex items-center gap-2.5">
+                <button
+                  onClick={handleQuickAutoScan}
+                  className="flex items-center gap-2 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 transition-colors cursor-pointer"
+                >
+                  <Radar className="h-4 w-4" />
+                  {t("autoScan")}
+                </button>
+                <button
+                  onClick={() => {
+                    setSettingsTab("sources");
+                    setSettingsOpen(true);
+                  }}
+                  className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  <FolderPlus className="h-4 w-4" />
+                  {t("addSource")}
+                </button>
+              </div>
             </div>
           ) : models.length === 0 && !loading ? (
             <div className="flex h-full flex-col items-center justify-center text-center">

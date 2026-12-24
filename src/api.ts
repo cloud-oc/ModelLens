@@ -9,6 +9,7 @@ import type {
   CivitaiSearchParams,
   CivitaiSearchResponse,
   CrawlStatus,
+  DiscoveredModelDir,
   DownloadRequest,
   DownloadTask,
   FilterOptions,
@@ -142,4 +143,6 @@ export const api = {
     targetDir: string;
     tags: string[];
   }) => invoke<string>("hf_download_file", args),
+
+  autoScanLocalModels: () => invoke<DiscoveredModelDir[]>("auto_scan_local_models"),
 };
