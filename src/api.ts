@@ -29,25 +29,65 @@ import type {
 // In-memory LRU-like cache for loaded preview data URLs
 const imageMemoryCache = new Map<string, string>();
 const MAX_IMAGE_MEM_CACHE = 400;
+const isTauri = typeof window !== "undefined" &&
+  Boolean((window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
+
+async function webRequest<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options?.headers,
+    },
+  });
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(message || `Request failed (${response.status})`);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json();
+}
 
 export const api = {
-  getConfig: () => invoke<AppConfig>("get_config"),
-  saveConfig: (newConfig: AppConfig) => invoke<void>("save_config", { newConfig }),
+  getConfig: () => isTauri
+    ? invoke<AppConfig>("get_config")
+    : webRequest<AppConfig>("/config"),
+  saveConfig: (newConfig: AppConfig) => isTauri
+    ? invoke<void>("save_config", { newConfig })
+    : webRequest<void>("/config", { method: "PUT", body: JSON.stringify(newConfig) }),
   testSourceConnection: (source: ModelSource) =>
-    invoke<string>("test_source_connection", { source }),
+    isTauri
+      ? invoke<string>("test_source_connection", { source })
+      : webRequest<string>("/test-source", { method: "POST", body: JSON.stringify(source) }),
 
   listSubdirectories: (sourceId: string) =>
-    invoke<SubdirectoryItem[]>("list_subdirectories", { sourceId }),
+    isTauri
+      ? invoke<SubdirectoryItem[]>("list_subdirectories", { sourceId })
+      : webRequest<SubdirectoryItem[]>(`/subdirectories/${encodeURIComponent(sourceId)}`),
 
   listModels: (sourceId: string, directory?: string | null, filters?: ModelFilters) =>
-    invoke<ModelItem[]>("list_models", {
-      sourceId,
-      directory: directory || null,
-      filters: filters || null,
-    }),
+    isTauri
+      ? invoke<ModelItem[]>("list_models", {
+          sourceId,
+          directory: directory || null,
+          filters: filters || null,
+        })
+      : webRequest<ModelItem[]>("/models", {
+          method: "POST",
+          body: JSON.stringify({
+            sourceId,
+            directory: directory || null,
+            filters: filters || null,
+          }),
+        }),
 
   extractFilterOptions: (models: ModelItem[]) =>
-    invoke<FilterOptions>("extract_filter_options", { models }),
+    isTauri
+      ? invoke<FilterOptions>("extract_filter_options", { models })
+      : webRequest<FilterOptions>("/filter-options", {
+          method: "POST",
+          body: JSON.stringify(models),
+        }),
 
   getModelImage: async (
     sourceId: string,
@@ -55,6 +95,9 @@ export const api = {
     isLocal = true
   ): Promise<string> => {
     if (!imagePath) return "";
+    if (!isTauri) {
+      return `/api/images/${encodeURIComponent(sourceId)}?path=${encodeURIComponent(imagePath)}`;
+    }
     // Instant zero-IPC rendering for local files via Tauri asset protocol
     if (isLocal) {
       return convertFileSrc(imagePath);
@@ -73,7 +116,7 @@ export const api = {
   },
 
   getLocalImageSrc: (imagePath: string): string => {
-    return imagePath ? convertFileSrc(imagePath) : "";
+    return imagePath ? (isTauri ? convertFileSrc(imagePath) : `/api/local-image?path=${encodeURIComponent(imagePath)}`) : "";
   },
 
   clearMemoryImageCache: () => {
@@ -81,7 +124,9 @@ export const api = {
   },
 
   saveModelMetadata: (update: ModelMetadataUpdate) =>
-    invoke<string>("save_model_metadata", { update }),
+    isTauri
+      ? invoke<string>("save_model_metadata", { update })
+      : webRequest<string>("/metadata", { method: "POST", body: JSON.stringify(update) }),
 
   syncModelCivitai: (sourceId: string, modelFile: string) =>
     invoke<Record<string, unknown>>("sync_model_civitai", { sourceId, modelFile }),
@@ -95,26 +140,40 @@ export const api = {
   getCrawlStatus: () => invoke<CrawlStatus>("get_crawl_status"),
 
   onCrawlProgress: (cb: (status: CrawlStatus) => void): Promise<UnlistenFn> =>
-    listen<CrawlStatus>("crawl-progress", (event) => cb(event.payload)),
+    isTauri
+      ? listen<CrawlStatus>("crawl-progress", (event) => cb(event.payload))
+      : Promise.resolve(() => {}),
 
   getCacheStats: () => invoke<CacheStats>("get_cache_stats"),
   clearImageCache: () => invoke<void>("clear_image_cache"),
   clearMetadataCache: () => invoke<void>("clear_metadata_cache"),
-  getAppVersion: () => invoke<string>("get_app_version"),
+  getAppVersion: () => isTauri
+    ? invoke<string>("get_app_version")
+    : Promise.resolve("Web 2.0.0"),
 
   pickDirectory: async (): Promise<string | null> => {
+    if (!isTauri) return null;
     const selected = await openDialog({ directory: true, multiple: false });
     return typeof selected === "string" ? selected : null;
   },
 
-  openExternalUrl: (url: string) => openUrl(url),
+  openExternalUrl: (url: string) => isTauri
+    ? openUrl(url)
+    : Promise.resolve(window.open(url, "_blank", "noopener,noreferrer")),
 
   // CivitAI Explore & Downloads
   civitaiSearchModels: (params: CivitaiSearchParams) =>
-    invoke<CivitaiSearchResponse>("civitai_search_models", { params }),
+    isTauri
+      ? invoke<CivitaiSearchResponse>("civitai_search_models", { params })
+      : webRequest<CivitaiSearchResponse>("/civitai/search", {
+          method: "POST",
+          body: JSON.stringify(params),
+        }),
 
   civitaiGetModelDetail: (modelId: number) =>
-    invoke<CivitaiModelSummary>("civitai_get_model_detail", { modelId }),
+    isTauri
+      ? invoke<CivitaiModelSummary>("civitai_get_model_detail", { modelId })
+      : webRequest<CivitaiModelSummary>(`/civitai/detail/${modelId}`),
 
   civitaiVerifyKey: (apiKey: string) =>
     invoke<boolean>("civitai_verify_key", { apiKey }),
@@ -134,10 +193,17 @@ export const api = {
 
   // HuggingFace Hub
   hfSearchModels: (params: HfSearchParams) =>
-    invoke<HfModelSummary[]>("hf_search_models", { params }),
+    isTauri
+      ? invoke<HfModelSummary[]>("hf_search_models", { params })
+      : webRequest<HfModelSummary[]>("/hf/search", {
+          method: "POST",
+          body: JSON.stringify(params),
+        }),
 
   hfGetModelDetail: (repoId: string) =>
-    invoke<HfModelDetail>("hf_get_model_detail", { repoId }),
+    isTauri
+      ? invoke<HfModelDetail>("hf_get_model_detail", { repoId })
+      : webRequest<HfModelDetail>(`/hf/detail?repoId=${encodeURIComponent(repoId)}`),
 
   hfDownloadFile: (args: {
     repoId: string;

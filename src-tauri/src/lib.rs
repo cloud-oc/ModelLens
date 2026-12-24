@@ -8,6 +8,7 @@ mod models;
 mod safetensors;
 mod tools;
 mod webdav_source;
+mod web_server;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use cache::CacheManager;
@@ -598,4 +599,8 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModelLens");
+}
+
+pub fn run_web() {
+    web_server::run_web();
 }
