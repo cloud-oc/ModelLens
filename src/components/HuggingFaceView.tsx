@@ -291,8 +291,16 @@ export function HuggingFaceView({
                                 />
                               </div>
                               <div className="flex justify-between text-[10px] text-zinc-400 tabular-nums">
-                                <span>{formatBytes(task.downloadedBytes)}</span>
-                                <span>{pct}%</span>
+                                <span>
+                                  {formatBytes(task.downloadedBytes)}
+                                  {task.speedBytesPerSec > 0
+                                    ? ` · ${formatBytes(task.speedBytesPerSec)}/s`
+                                    : ""}
+                                </span>
+                                <span>
+                                  {task.etaSeconds != null ? `${task.etaSeconds}s · ` : ""}
+                                  {pct}%
+                                </span>
                               </div>
                             </>
                           )}

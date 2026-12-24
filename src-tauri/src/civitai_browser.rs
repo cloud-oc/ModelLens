@@ -2,7 +2,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -84,6 +84,8 @@ pub struct DownloadTask {
     pub target_dir: String,
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
+    pub speed_bytes_per_sec: u64,
+    pub eta_seconds: Option<u64>,
     pub status: String, // "downloading" | "completed" | "failed" | "cancelled"
     pub error: Option<String>,
 }
@@ -492,6 +494,8 @@ pub fn spawn_model_download(
         target_dir: req.target_dir.clone(),
         downloaded_bytes: 0,
         total_bytes: 0,
+        speed_bytes_per_sec: 0,
+        eta_seconds: None,
         status: "downloading".into(),
         error: None,
     };
@@ -563,9 +567,15 @@ async fn run_download(
         .build()
         .map_err(|e| e.to_string())?;
 
+    // Check existing .part file for HTTP Range resume
+    let existing_bytes = fs::metadata(&temp_path).map(|m| m.len()).unwrap_or(0);
+
     let mut http_req = client.get(&download_url);
     if is_hf && !api_key.trim().is_empty() {
         http_req = http_req.bearer_auth(api_key.trim());
+    }
+    if existing_bytes > 0 {
+        http_req = http_req.header("Range", format!("bytes={}-", existing_bytes));
     }
 
     let resp = http_req
@@ -577,18 +587,34 @@ async fn run_download(
         return Err(format!("Download returned HTTP {}", resp.status()));
     }
 
-    let total_bytes = resp.content_length().unwrap_or(0);
+    let resumed = resp.status().as_u16() == 206 && existing_bytes > 0;
+    let content_len = resp.content_length().unwrap_or(0);
+    let total_bytes = if resumed {
+        existing_bytes + content_len
+    } else {
+        content_len
+    };
+
     if let Ok(mut list) = manager.tasks.lock() {
         if let Some(t) = list.iter_mut().find(|x| x.id == task_id) {
             t.total_bytes = total_bytes;
+            t.downloaded_bytes = if resumed { existing_bytes } else { 0 };
         }
     }
 
-    let mut file =
-        File::create(&temp_path).map_err(|e| format!("Failed to create temp file: {}", e))?;
+    let mut file = if resumed {
+        OpenOptions::new()
+            .append(true)
+            .open(&temp_path)
+            .map_err(|e| format!("Failed to open temp file for resume: {}", e))?
+    } else {
+        File::create(&temp_path).map_err(|e| format!("Failed to create temp file: {}", e))?
+    };
+
     let mut stream = resp.bytes_stream();
-    let mut downloaded: u64 = 0;
+    let mut downloaded: u64 = if resumed { existing_bytes } else { 0 };
     let mut last_emit = std::time::Instant::now();
+    let mut last_bytes = downloaded;
 
     while let Some(chunk) = stream.next().await {
         let is_cancelled = manager
@@ -599,7 +625,6 @@ async fn run_download(
             .unwrap_or(false);
         if is_cancelled {
             drop(file);
-            let _ = fs::remove_file(&temp_path);
             return Err("Cancelled".into());
         }
 
@@ -608,14 +633,27 @@ async fn run_download(
             .map_err(|e| format!("File write error: {}", e))?;
         downloaded += bytes.len() as u64;
 
-        if last_emit.elapsed().as_millis() >= 200 {
+        let elapsed = last_emit.elapsed();
+        if elapsed.as_millis() >= 250 {
+            let delta = downloaded.saturating_sub(last_bytes);
+            let secs = elapsed.as_secs_f64().max(0.001);
+            let speed = (delta as f64 / secs) as u64;
+            let eta = if speed > 0 && total_bytes > downloaded {
+                Some((total_bytes - downloaded) / speed)
+            } else {
+                None
+            };
+
             if let Ok(mut list) = manager.tasks.lock() {
                 if let Some(t) = list.iter_mut().find(|x| x.id == task_id) {
                     t.downloaded_bytes = downloaded;
+                    t.speed_bytes_per_sec = speed;
+                    t.eta_seconds = eta;
                 }
             }
             let _ = app.emit("download-progress", manager.list_tasks());
             last_emit = std::time::Instant::now();
+            last_bytes = downloaded;
         }
     }
 

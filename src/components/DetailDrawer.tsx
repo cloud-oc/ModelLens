@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import {
+  ArrowUpCircle,
   Box,
   Check,
   Copy,
+  Cpu,
   ExternalLink,
   Lock,
   Pencil,
@@ -12,7 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { formatBytes } from "../i18n";
-import type { ModelItem, ModelSource } from "../types";
+import type { CivitaiUpdateInfo, ModelItem, ModelSource, SafetensorsInfo } from "../types";
 
 interface DetailDrawerProps {
   model: ModelItem | null;
@@ -36,6 +38,9 @@ export function DetailDrawer({
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [copiedTrigger, setCopiedTrigger] = useState(false);
+  const [stInfo, setStInfo] = useState<SafetensorsInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<CivitaiUpdateInfo | null>(null);
 
   // Edit fields
   const [modelType, setModelType] = useState("");
@@ -47,11 +52,32 @@ export function DetailDrawer({
   useEffect(() => {
     if (!model) return;
     setEditing(false);
+    setStInfo(null);
+    setUpdateInfo(null);
     setModelType(model.modelType);
     setBaseModel(model.baseModel);
     setTriggerWord(model.triggerWord);
     setTagsText(model.tags.join(", "));
     setDescription(model.description);
+
+    // Inspect .safetensors embedded header automatically for local files
+    if (
+      source?.type === "local" &&
+      model.file.toLowerCase().endsWith(".safetensors")
+    ) {
+      api
+        .inspectSafetensorsHeader(model.file)
+        .then((info) => {
+          const hasAny =
+            info.architecture ||
+            info.baseModel ||
+            info.networkDim ||
+            info.resolution ||
+            info.topTags.length > 0;
+          if (hasAny) setStInfo(info);
+        })
+        .catch(() => {});
+    }
 
     if (model.image) {
       if (source?.type === "local") {
@@ -79,6 +105,24 @@ export function DetailDrawer({
 
   const isReadOnly = source?.readOnly ?? false;
   const canCivitaiSync = source?.type === "local" && !isReadOnly;
+  const civitaiModelId = Number(model.rawJson?.modelId || 0);
+  const civitaiVersionId = Number(model.rawJson?.modelVersionId || 0);
+
+  const handleCheckUpdate = async () => {
+    if (!civitaiModelId) return;
+    setCheckingUpdate(true);
+    try {
+      const info = await api.checkCivitaiUpdate(civitaiModelId, civitaiVersionId);
+      setUpdateInfo(info);
+      if (!info.hasUpdate) {
+        onNotify(t("upToDate"));
+      }
+    } catch (err) {
+      onNotify(String(err), "error");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleCopyTrigger = () => {
     if (!model.triggerWord) return;
@@ -196,7 +240,32 @@ export function DetailDrawer({
               {t("openCivitai")}
             </button>
           )}
+
+          {civitaiModelId > 0 && !editing && (
+            <button
+              onClick={handleCheckUpdate}
+              disabled={checkingUpdate}
+              className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            >
+              <ArrowUpCircle className={`h-3.5 w-3.5 ${checkingUpdate ? "animate-spin" : ""}`} />
+              {t("checkUpdate")}
+            </button>
+          )}
         </div>
+
+        {updateInfo?.hasUpdate && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-800 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-indigo-300">
+            <span className="truncate">
+              {t("updateAvailable")}: <strong>{updateInfo.latestVersionName}</strong>
+            </span>
+            <button
+              onClick={() => api.openExternalUrl(updateInfo.modelUrl)}
+              className="shrink-0 font-medium underline cursor-pointer"
+            >
+              {t("openCivitai")}
+            </button>
+          </div>
+        )}
 
         {isReadOnly && (
           <div className="flex items-center gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
@@ -366,6 +435,64 @@ export function DetailDrawer({
                 {model.description || t("noDescription")}
               </p>
             </div>
+
+            {/* Safetensors Embedded Header */}
+            {stInfo && (
+              <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/50 p-3 space-y-2.5 dark:border-zinc-800/70 dark:bg-zinc-900/40">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+                  <Cpu className="h-3.5 w-3.5" />
+                  <span>{t("safetensorsHeader")}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {stInfo.baseModel && (
+                    <div className="col-span-2">
+                      <span className="text-[10px] text-zinc-400">Base / Arch</span>
+                      <div className="truncate font-medium text-zinc-800 dark:text-zinc-200">
+                        {stInfo.baseModel}
+                      </div>
+                    </div>
+                  )}
+                  {stInfo.networkDim && (
+                    <div>
+                      <span className="text-[10px] text-zinc-400">Dim / Alpha</span>
+                      <div className="font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+                        {stInfo.networkDim}
+                        {stInfo.networkAlpha ? ` / ${stInfo.networkAlpha}` : ""}
+                      </div>
+                    </div>
+                  )}
+                  {stInfo.resolution && (
+                    <div>
+                      <span className="text-[10px] text-zinc-400">Resolution</span>
+                      <div className="font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+                        {stInfo.resolution}
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {stInfo.topTags.length > 0 && (
+                  <div>
+                    <span className="block text-[10px] text-zinc-400 mb-1">
+                      {t("topTrainingTags")}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {stInfo.topTags.map((tag) => (
+                        <button
+                          key={tag}
+                          onClick={() => {
+                            navigator.clipboard.writeText(tag);
+                            onNotify(`${t("copied")}: ${tag}`);
+                          }}
+                          className="rounded bg-white px-1.5 py-0.5 text-[10px] text-zinc-600 border border-zinc-200/80 hover:border-zinc-400 dark:bg-zinc-900 dark:text-zinc-300 dark:border-zinc-700 cursor-pointer"
+                        >
+                          {tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* File Path */}
             <div>

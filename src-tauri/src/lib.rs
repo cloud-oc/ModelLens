@@ -5,6 +5,8 @@ mod config;
 mod huggingface;
 mod local_source;
 mod models;
+mod safetensors;
+mod tools;
 mod webdav_source;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
@@ -363,6 +365,50 @@ async fn auto_scan_local_models(
 }
 
 #[tauri::command]
+async fn inspect_safetensors_header(
+    file_path: String,
+) -> Result<safetensors::SafetensorsInfo, String> {
+    tokio::task::spawn_blocking(move || safetensors::read_safetensors_header(Path::new(&file_path)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn analyze_storage_insights(
+    state: State<'_, AppState>,
+) -> Result<tools::StorageInsights, String> {
+    let (sources, extensions) = {
+        let cfg = state.config.lock().map_err(|_| "Config lock poisoned")?;
+        (cfg.model_sources.clone(), cfg.supported_extensions.clone())
+    };
+    tokio::task::spawn_blocking(move || {
+        tools::analyze_storage_and_duplicates(&sources, &extensions)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn generate_comfyui_yaml(state: State<'_, AppState>) -> Result<String, String> {
+    let cfg = state.config.lock().map_err(|_| "Config lock poisoned")?;
+    Ok(tools::generate_comfyui_yaml(&cfg.model_sources))
+}
+
+#[tauri::command]
+async fn check_civitai_update(
+    state: State<'_, AppState>,
+    model_id: i64,
+    current_version_id: i64,
+) -> Result<tools::CivitaiUpdateInfo, String> {
+    let api_key = state
+        .config
+        .lock()
+        .map(|c| c.civitai_api_key.clone())
+        .unwrap_or_default();
+    tools::check_civitai_model_update(model_id, current_version_id, &api_key).await
+}
+
+#[tauri::command]
 fn get_app_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
@@ -545,6 +591,10 @@ pub fn run() {
             hf_get_model_detail,
             hf_download_file,
             auto_scan_local_models,
+            inspect_safetensors_header,
+            analyze_storage_insights,
+            generate_comfyui_yaml,
+            check_civitai_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ModelLens");

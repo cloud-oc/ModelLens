@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Cloud,
+  Copy,
   Database,
   FolderOpen,
   HardDrive,
@@ -12,6 +13,7 @@ import {
   Radar,
   Sliders,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
 import { api } from "../api";
@@ -22,11 +24,12 @@ import type {
   DiscoveredModelDir,
   ModelSource,
   SourceType,
+  StorageInsights,
 } from "../types";
 
 interface SettingsModalProps {
   open: boolean;
-  initialTab?: "sources" | "general" | "cache" | "about";
+  initialTab?: "sources" | "general" | "tools" | "cache" | "about";
   config: AppConfig;
   t: (key: string) => string;
   onClose: () => void;
@@ -55,13 +58,16 @@ export function SettingsModal({
   onSaveConfig,
   onNotify,
 }: SettingsModalProps) {
-  const [tab, setTab] = useState<"sources" | "general" | "cache" | "about">(initialTab);
+  const [tab, setTab] = useState<"sources" | "general" | "tools" | "cache" | "about">(initialTab);
   const [draft, setDraft] = useState<AppConfig>(config);
   const [editingSource, setEditingSource] = useState<ModelSource | null>(null);
   const [testing, setTesting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [discoveredDirs, setDiscoveredDirs] = useState<DiscoveredModelDir[] | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
+  const [insights, setInsights] = useState<StorageInsights | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [comfyYaml, setComfyYaml] = useState("");
   const [appVersion, setAppVersion] = useState("2.0.0");
 
   useEffect(() => {
@@ -71,6 +77,7 @@ export function SettingsModal({
       setEditingSource(null);
       api.getCacheStats().then(setCacheStats).catch(() => {});
       api.getAppVersion().then(setAppVersion).catch(() => {});
+      api.generateComfyuiYaml().then(setComfyYaml).catch(() => {});
     }
   }, [open, initialTab, config]);
 
@@ -171,9 +178,22 @@ export function SettingsModal({
     onNotify(t("cacheCleared"));
   };
 
+  const handleAnalyzeStorage = async () => {
+    setAnalyzing(true);
+    try {
+      const res = await api.analyzeStorageInsights();
+      setInsights(res);
+    } catch (err) {
+      onNotify(String(err), "error");
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
   const tabs = [
     { id: "sources" as const, label: t("tabSources"), icon: HardDrive },
     { id: "general" as const, label: t("tabGeneral"), icon: Sliders },
+    { id: "tools" as const, label: t("tabTools"), icon: Wrench },
     { id: "cache" as const, label: t("tabCache"), icon: Database },
     { id: "about" as const, label: t("tabAbout"), icon: Info },
   ];
@@ -608,6 +628,128 @@ export function SettingsModal({
                     placeholder="nsfw, ..."
                     className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
                   />
+                </div>
+              </div>
+            )}
+
+            {/* TOOLS TAB */}
+            {tab === "tools" && (
+              <div className="space-y-5">
+                {/* Storage & Duplicate Finder */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      {t("storageAnalysis")}
+                    </span>
+                    <button
+                      onClick={handleAnalyzeStorage}
+                      disabled={analyzing}
+                      className="flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 cursor-pointer"
+                    >
+                      {analyzing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {t("runAnalysis")}
+                    </button>
+                  </div>
+
+                  {insights && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-3 gap-2.5">
+                        <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                          <div className="text-[10px] text-zinc-400">{t("totalSpace")}</div>
+                          <div className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                            {formatBytes(insights.totalBytes)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                          <div className="text-[10px] text-zinc-400">{t("duplicateGroups")}</div>
+                          <div className="mt-0.5 text-sm font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+                            {insights.duplicates.length}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                          <div className="text-[10px] text-zinc-400">{t("wastedSpace")}</div>
+                          <div className="mt-0.5 text-sm font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+                            {formatBytes(insights.wastedBytes)}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Category Bars */}
+                      {insights.byCategory.length > 0 && (
+                        <div className="space-y-1.5">
+                          {insights.byCategory.map((c) => {
+                            const pct =
+                              insights.totalBytes > 0
+                                ? Math.max(2, Math.round((c.bytes / insights.totalBytes) * 100))
+                                : 0;
+                            return (
+                              <div key={c.category} className="space-y-1">
+                                <div className="flex justify-between text-[11px]">
+                                  <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                                    {c.category} ({c.count})
+                                  </span>
+                                  <span className="tabular-nums text-zinc-400">
+                                    {formatBytes(c.bytes)}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+                                  <div
+                                    className="h-full rounded-full bg-zinc-900 dark:bg-zinc-200"
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Duplicates List */}
+                      {insights.duplicates.length === 0 ? (
+                        <p className="text-xs text-zinc-400">{t("noDuplicates")}</p>
+                      ) : (
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                          {insights.duplicates.map((grp) => (
+                            <div
+                              key={grp.hash}
+                              className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-2 text-[11px] dark:border-amber-900/50 dark:bg-amber-950/20"
+                            >
+                              <div className="font-medium text-amber-800 dark:text-amber-300 mb-1">
+                                {formatBytes(grp.size)} × {grp.files.length}
+                              </div>
+                              {grp.files.map((f) => (
+                                <div key={f} className="truncate text-zinc-600 dark:text-zinc-400">
+                                  {f}
+                                </div>
+                              ))}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* ComfyUI Shared Model Paths YAML */}
+                <div className="space-y-2 border-t border-zinc-200/70 pt-4 dark:border-zinc-800/70">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                      {t("comfyuiShare")}
+                    </span>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(comfyYaml);
+                        onNotify(t("copied"));
+                      }}
+                      className="flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" />
+                      {t("copyYaml")}
+                    </button>
+                  </div>
+                  <pre className="max-h-36 overflow-auto rounded-xl border border-zinc-200/80 bg-zinc-50 p-3 text-[11px] text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+                    {comfyYaml}
+                  </pre>
                 </div>
               </div>
             )}

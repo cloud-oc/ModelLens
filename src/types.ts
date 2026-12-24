@@ -69,6 +69,47 @@ export interface HfModelDetail extends HfModelSummary {
   files: HfFileEntry[];
 }
 
+export interface SafetensorsInfo {
+  architecture: string;
+  baseModel: string;
+  title: string;
+  author: string;
+  resolution: string;
+  networkDim: string;
+  networkAlpha: string;
+  epochs: string;
+  topTags: string[];
+  rawMetadata: Record<string, string>;
+}
+
+export interface CategoryStorage {
+  category: string;
+  count: number;
+  bytes: number;
+}
+
+export interface DuplicateGroup {
+  hash: string;
+  size: number;
+  files: string[];
+}
+
+export interface StorageInsights {
+  totalModels: number;
+  totalBytes: number;
+  byCategory: CategoryStorage[];
+  duplicates: DuplicateGroup[];
+  wastedBytes: number;
+}
+
+export interface CivitaiUpdateInfo {
+  hasUpdate: boolean;
+  currentVersionId: number;
+  latestVersionId: number;
+  latestVersionName: string;
+  modelUrl: string;
+}
+
 export interface CivitaiSearchParams {
   query?: string;
   modelType?: string;
@@ -133,6 +174,8 @@ export interface DownloadTask {
   targetDir: string;
   downloadedBytes: number;
   totalBytes: number;
+  speedBytesPerSec: number;
+  etaSeconds?: number | null;
   status: "downloading" | "completed" | "failed" | "cancelled";
   error?: string | null;
 }

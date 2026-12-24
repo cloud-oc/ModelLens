@@ -8,6 +8,7 @@ import type {
   CivitaiModelSummary,
   CivitaiSearchParams,
   CivitaiSearchResponse,
+  CivitaiUpdateInfo,
   CrawlStatus,
   DiscoveredModelDir,
   DownloadRequest,
@@ -20,6 +21,8 @@ import type {
   ModelItem,
   ModelMetadataUpdate,
   ModelSource,
+  SafetensorsInfo,
+  StorageInsights,
   SubdirectoryItem,
 } from "./types";
 
@@ -145,4 +148,14 @@ export const api = {
   }) => invoke<string>("hf_download_file", args),
 
   autoScanLocalModels: () => invoke<DiscoveredModelDir[]>("auto_scan_local_models"),
+
+  inspectSafetensorsHeader: (filePath: string) =>
+    invoke<SafetensorsInfo>("inspect_safetensors_header", { filePath }),
+
+  analyzeStorageInsights: () => invoke<StorageInsights>("analyze_storage_insights"),
+
+  generateComfyuiYaml: () => invoke<string>("generate_comfyui_yaml"),
+
+  checkCivitaiUpdate: (modelId: number, currentVersionId: number) =>
+    invoke<CivitaiUpdateInfo>("check_civitai_update", { modelId, currentVersionId }),
 };
