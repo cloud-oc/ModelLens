@@ -1,8 +1,10 @@
 # ModelLens
 
-> 基于 **Tauri 2 + Rust + React 19 + Tailwind CSS v4** 构建，体积极致轻量、原生跨平台（Windows / macOS / Linux），支持桌面运行与 Web 部署，并提供 CivitAI 与 HuggingFace 模型探索下载功能。
+基于 **Tauri 2 + Rust + React 19 + Tailwind CSS v4** 构建，体积极致轻量、原生跨平台（Windows / macOS / Linux），支持桌面运行与 Web 部署，并提供 CivitAI 与 HuggingFace 模型探索下载功能。
 
 **ModelLens** 是一款现代化、极简风格的生成式 AI 模型（Stable Diffusion、Flux、LoRA 等）桌面管理与浏览工具。
+
+[下载最新版本](https://github.com/cloud-oc/ModelLens/releases/latest)
 
 ## 核心特性
 
@@ -27,8 +29,10 @@
   sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
   ```
 
-### 跨平台打包
-- 项目已配置 GitHub Actions 跨平台构建工作流（[build.yml](.github/workflows/build.yml)），推送 `v*` 标签或手动触发即可自动构建 **Windows (`.msi`/`.exe`)**、**macOS Apple Silicon & Intel (`.dmg`)** 与 **Linux (`.deb`/`.AppImage`)** 安装包。
+### 跨平台构建与发布
+- 推送 `v*` 标签会自动构建 **Windows (`.msi`/`.exe`)**、**macOS Apple Silicon & Intel (`.dmg`)** 与 **Linux (`.deb`/`.AppImage`)** 安装包，并将各平台产物附加到 GitHub Release。
+- 也可以在 GitHub Actions 手动运行 `Cross-Platform Build`；填写已有的 `v*` 标签可构建并发布该 Release，留空则只构建产物。
+- Web Docker 镜像在 `main` 与 `v*` 标签构建后推送至 `ghcr.io/cloud-oc/modellens`。
 
 ### 常用命令
 
@@ -74,7 +78,6 @@ docker run -d --name modellens \
 - `MODEL_LENS_PORT`：监听端口，默认 `1420`
 - `MODEL_LENS_DATA_DIR`：配置与缓存目录
 - `MODEL_LENS_DIST_DIR`：前端静态资源目录
-
 
 ## 许可
 

@@ -1,13 +1,14 @@
-FROM node:22-slim AS frontend
+FROM node:22-bookworm-slim AS frontend
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY src ./src
 COPY vite.config.ts tsconfig.json ./
+COPY index.html ./
 RUN pnpm build
 
-FROM rust:1-slim AS server
+FROM rust:1-bookworm AS server
 RUN apt-get update && apt-get install -y pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY src-tauri ./src-tauri
