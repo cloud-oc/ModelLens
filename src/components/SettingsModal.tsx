@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { formatBytes } from "../i18n";
+import { PngInfoInspector } from "./PngInfoInspector";
 import type {
   AppConfig,
   CacheStats,
@@ -635,8 +636,10 @@ export function SettingsModal({
             {/* TOOLS TAB */}
             {tab === "tools" && (
               <div className="space-y-5">
+                <PngInfoInspector t={t} />
+
                 {/* Storage & Duplicate Finder */}
-                <div className="space-y-3">
+                <div className="space-y-3 border-t border-zinc-200/70 pt-4 dark:border-zinc-800/70">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                       {t("storageAnalysis")}

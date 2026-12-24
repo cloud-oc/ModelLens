@@ -4,8 +4,11 @@ import {
   Compass,
   Download,
   Heart,
+  Image as ImageIcon,
   Loader2,
+  RefreshCw,
   Search,
+  Star,
   ThumbsUp,
   User,
   UserCheck,
@@ -55,9 +58,9 @@ export function CivitaiView({
 
   const [models, setModels] = useState<CivitaiModelSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const [selectedModel, setSelectedModel] = useState<CivitaiModelSummary | null>(null);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
@@ -66,6 +69,10 @@ export function CivitaiView({
 
   const isLoggedIn = Boolean(apiKey.trim());
   const activeDownloadCount = downloads.filter((d) => d.status === "downloading").length;
+  const hasActiveFilters =
+    Boolean(query.trim() || modelType || baseModel) ||
+    sort !== "Highest Rated" ||
+    period !== "Month";
 
   useEffect(() => {
     api.civitaiListDownloads().then(setDownloads).catch(() => {});
@@ -91,8 +98,8 @@ export function CivitaiView({
       }
 
       setLoading(true);
+      setLoadError(false);
       try {
-        const nextPage = append ? page + 1 : 1;
         const resp = await api.civitaiSearchModels({
           query: query.trim() || undefined,
           modelType: modelType || undefined,
@@ -102,24 +109,20 @@ export function CivitaiView({
           nsfw: false,
           favorites: subTab === "favorites" ? true : undefined,
           limit: 24,
-          cursor: append && !query.trim() ? nextCursor || undefined : undefined,
-          page: query.trim() ? nextPage : undefined,
+          cursor: append ? nextCursor || undefined : undefined,
         });
 
         setModels((prev) => (append ? [...prev, ...resp.items] : resp.items));
         setNextCursor(resp.nextCursor || null);
-        setPage(nextPage);
-        setHasMore(
-          Boolean(resp.nextCursor) ||
-            Boolean(resp.currentPage && resp.totalPages && resp.currentPage < resp.totalPages)
-        );
+        setHasMore(Boolean(resp.nextCursor));
       } catch (err) {
+        setLoadError(true);
         onNotify(String(err), "error");
       } finally {
         setLoading(false);
       }
     },
-    [subTab, isLoggedIn, query, modelType, baseModel, sort, period, nextCursor, page, onNotify]
+    [subTab, isLoggedIn, query, modelType, baseModel, sort, period, nextCursor, onNotify]
   );
 
   useEffect(() => {
@@ -142,11 +145,11 @@ export function CivitaiView({
   const isBookmarked = (id: number) => bookmarks.some((b) => b.modelId === id);
 
   return (
-    <div className="flex flex-1 min-w-0 h-full overflow-hidden">
+    <div className="relative flex flex-1 min-w-0 h-full overflow-hidden">
       <div className="flex flex-1 flex-col min-w-0">
         {/* Top CivArchive-style Minimalist Toolbar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200/80 bg-white/80 px-5 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/80">
-          <div className="flex flex-1 items-center gap-2 min-w-0">
+        <header className="flex min-h-14 shrink-0 flex-col items-stretch gap-2 border-b border-zinc-200/80 bg-white/80 px-3 py-2 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/80 sm:px-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 2xl:flex-1">
             {/* Sub-tab Switcher */}
             <div className="flex items-center rounded-lg border border-zinc-200 bg-zinc-100/80 p-0.5 dark:border-zinc-800 dark:bg-zinc-900 shrink-0">
               <button
@@ -191,7 +194,7 @@ export function CivitaiView({
 
             {subTab !== "bookmarks" && (
               <>
-                <div className="relative flex-1 max-w-xs">
+                <div className="relative min-w-[160px] max-w-xs flex-1">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
                   <input
                     value={query}
@@ -212,7 +215,7 @@ export function CivitaiView({
                 <select
                   value={modelType}
                   onChange={(e) => setModelType(e.target.value)}
-                  className="h-8 rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
+                  className="h-8 max-w-full rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
                 >
                   <option value="">{t("allTypes")}</option>
                   {MODEL_TYPES.map((mt) => (
@@ -225,7 +228,7 @@ export function CivitaiView({
                 <select
                   value={baseModel}
                   onChange={(e) => setBaseModel(e.target.value)}
-                  className="h-8 rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
+                  className="h-8 max-w-full rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
                 >
                   <option value="">{t("allBaseModels")}</option>
                   {BASE_MODELS.map((bm) => (
@@ -238,7 +241,7 @@ export function CivitaiView({
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value)}
-                  className="hidden xl:block h-8 rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
+                  className="h-8 max-w-full rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
                 >
                   <option value="Highest Rated">{t("civitaiSortHighest")}</option>
                   <option value="Most Downloaded">{t("civitaiSortDownloads")}</option>
@@ -248,7 +251,7 @@ export function CivitaiView({
                 <select
                   value={period}
                   onChange={(e) => setPeriod(e.target.value)}
-                  className="hidden 2xl:block h-8 rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
+                  className="h-8 max-w-full rounded-lg border border-zinc-200 bg-zinc-50/80 px-2 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-300 cursor-pointer"
                 >
                   <option value="AllTime">{t("civitaiPeriodAll")}</option>
                   <option value="Month">{t("civitaiPeriodMonth")}</option>
@@ -260,7 +263,18 @@ export function CivitaiView({
           </div>
 
           {/* Right: Downloads + Account */}
-          <div className="flex items-center gap-2 shrink-0 relative">
+          <div className="relative flex w-full shrink-0 items-center justify-end gap-2 2xl:w-auto">
+            {subTab !== "bookmarks" && (
+              <button
+                onClick={() => fetchModels(false)}
+                disabled={loading}
+                title={t("refresh")}
+                aria-label={t("refresh")}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              </button>
+            )}
             <button
               onClick={() => setDownloadsOpen((v) => !v)}
               className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
@@ -398,7 +412,7 @@ export function CivitaiView({
                           src={bm.previewUrl}
                           alt={bm.name}
                           loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          className="absolute inset-0 z-10 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                         />
                       )}
                       <div className="absolute left-2 top-2 flex flex-wrap gap-1">
@@ -442,6 +456,48 @@ export function CivitaiView({
             </div>
           ) : (
             <>
+              <div className="mb-3 flex min-h-5 items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
+                <span className="tabular-nums">
+                  {t("civitaiLoadedResults")} {models.length} {t("modelsCount")}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  {loading && models.length > 0 && (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      {t("civitaiLoading")}
+                    </>
+                  )}
+                  {loadError && <span className="text-rose-600 dark:text-rose-400">{t("civitaiLoadFailed")}</span>}
+                </span>
+              </div>
+
+              {models.length === 0 ? (
+                <div className="flex h-[min(60vh,32rem)] flex-col items-center justify-center text-center">
+                  <Search className="h-8 w-8 text-zinc-300 dark:text-zinc-700" />
+                  <h3 className="mt-3 text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                    {loadError ? t("civitaiLoadFailed") : t("civitaiNoResults")}
+                  </h3>
+                  <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                    {loadError ? t("civitaiRetryHint") : t("civitaiNoResultsHint")}
+                  </p>
+                  <button
+                    onClick={() => {
+                      if (hasActiveFilters) {
+                        setQuery("");
+                        setModelType("");
+                        setBaseModel("");
+                        setSort("Highest Rated");
+                        setPeriod("Month");
+                      } else {
+                        fetchModels(false);
+                      }
+                    }}
+                    className="mt-4 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+                  >
+                    {loadError || !hasActiveFilters ? t("refresh") : t("clearFilters")}
+                  </button>
+                </div>
+              ) : (
               <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                 {models.map((m) => {
                   const fav = isBookmarked(m.id);
@@ -449,19 +505,24 @@ export function CivitaiView({
                     <div
                       key={m.id}
                       onClick={() => setSelectedModel(m)}
-                      className={`group relative flex flex-col overflow-hidden rounded-xl border bg-white transition-all duration-150 cursor-pointer dark:bg-zinc-900/70 ${
+                      className={`group relative flex flex-col overflow-hidden rounded-xl border bg-white transition-[border-color,box-shadow] duration-150 cursor-pointer dark:bg-zinc-900/70 ${
                         selectedModel?.id === m.id
                           ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100"
                           : "border-zinc-200/80 hover:border-zinc-300 hover:shadow-sm dark:border-zinc-800/80 dark:hover:border-zinc-700"
                       }`}
                     >
                       <div className="relative aspect-[3/4] w-full overflow-hidden bg-zinc-100 dark:bg-zinc-900">
+                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-zinc-400 dark:text-zinc-600">
+                          <ImageIcon className="h-7 w-7 stroke-[1.5]" />
+                          <span className="max-w-[85%] truncate text-[10px]">{m.baseModel || m.modelType}</span>
+                        </div>
                         {m.previewUrl && (
                           <img
                             src={m.previewUrl}
                             alt={m.name}
                             loading="lazy"
                             className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            onError={(event) => event.currentTarget.classList.add("hidden")}
                           />
                         )}
 
@@ -509,14 +570,26 @@ export function CivitaiView({
                         >
                           {m.name}
                         </h3>
-                        <p className="truncate text-[11px] text-zinc-400">by {m.creator}</p>
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <p className="truncate text-[11px] text-zinc-400">by {m.creator}</p>
+                          {m.rating > 0 && (
+                            <span
+                              className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums text-amber-600 dark:text-amber-400"
+                              title={t("civitaiRating")}
+                            >
+                              <Star className="h-2.5 w-2.5 fill-current" />
+                              {m.rating.toFixed(1)}
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );
                 })}
               </div>
+              )}
 
-              {hasMore && (
+              {models.length > 0 && hasMore && (
                 <div className="mt-6 flex justify-center">
                   <button
                     onClick={() => fetchModels(true)}

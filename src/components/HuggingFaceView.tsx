@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Clock3,
   Download,
   ExternalLink,
   FileBox,
@@ -8,6 +9,7 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  RefreshCw,
   Search,
   X,
 } from "lucide-react";
@@ -38,6 +40,17 @@ const HF_FILTERS = [
   { value: "", label: "All" },
 ];
 
+function getHfLicense(tags: string[]) {
+  return tags.find((tag) => tag.startsWith("license:"))?.slice("license:".length);
+}
+
+function formatHfDate(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
 export function HuggingFaceView({
   hfToken,
   localSources,
@@ -50,11 +63,16 @@ export function HuggingFaceView({
   const [sort, setSort] = useState("downloads");
   const [models, setModels] = useState<HfModelSummary[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<HfModelDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState(false);
   const [targetDir, setTargetDir] = useState("");
+  const [fileSearch, setFileSearch] = useState("");
+  const [selectedFilePaths, setSelectedFilePaths] = useState<string[]>([]);
+  const [batchDownloading, setBatchDownloading] = useState(false);
 
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
   const [tokenInput, setTokenInput] = useState(hfToken);
@@ -62,6 +80,14 @@ export function HuggingFaceView({
   const [downloads, setDownloads] = useState<DownloadTask[]>([]);
 
   const activeDownloadCount = downloads.filter((d) => d.status === "downloading").length;
+  const filteredFiles =
+    detail?.files.filter((file) => file.path.toLowerCase().includes(fileSearch.trim().toLowerCase())) ?? [];
+  const selectedDownloadFiles =
+    detail?.files.filter((file) => selectedFilePaths.includes(file.path)) ?? [];
+  const totalFileSize = detail?.files.reduce((total, file) => total + file.size, 0) ?? 0;
+  const selectedFileSize = selectedDownloadFiles.reduce((total, file) => total + file.size, 0);
+  const allVisibleFilesSelected =
+    filteredFiles.length > 0 && filteredFiles.every((file) => selectedFilePaths.includes(file.path));
 
   useEffect(() => {
     if (!targetDir && localSources.length > 0) {
@@ -85,6 +111,7 @@ export function HuggingFaceView({
 
   const loadModels = useCallback(async () => {
     setLoading(true);
+    setLoadError(false);
     try {
       const list = await api.hfSearchModels({
         search: search.trim() || undefined,
@@ -94,6 +121,7 @@ export function HuggingFaceView({
       });
       setModels(list);
     } catch (err) {
+      setLoadError(true);
       onNotify(String(err), "error");
     } finally {
       setLoading(false);
@@ -110,11 +138,15 @@ export function HuggingFaceView({
   const handleSelectModel = async (repoId: string) => {
     setSelectedId(repoId);
     setDetail(null);
+    setDetailError(false);
+    setFileSearch("");
+    setSelectedFilePaths([]);
     setDetailLoading(true);
     try {
       const d = await api.hfGetModelDetail(repoId);
       setDetail(d);
     } catch (err) {
+      setDetailError(true);
       onNotify(String(err), "error");
     } finally {
       setDetailLoading(false);
@@ -149,13 +181,43 @@ export function HuggingFaceView({
     if (picked) setTargetDir(picked);
   };
 
+  const handleDownloadSelected = async () => {
+    if (!detail || selectedDownloadFiles.length === 0) return;
+    let dir = targetDir;
+    if (!dir) {
+      const picked = await api.pickDirectory();
+      if (!picked) return;
+      dir = picked;
+      setTargetDir(picked);
+    }
+
+    setBatchDownloading(true);
+    try {
+      for (const file of selectedDownloadFiles) {
+        await api.hfDownloadFile({
+          repoId: detail.id,
+          filePath: file.path,
+          downloadUrl: file.downloadUrl,
+          targetDir: dir,
+          tags: detail.tags.slice(0, 8),
+        });
+      }
+      onNotify(`${t("hfBatchDownloadStarted")}: ${selectedDownloadFiles.length}`);
+      setSelectedFilePaths([]);
+    } catch (err) {
+      onNotify(String(err), "error");
+    } finally {
+      setBatchDownloading(false);
+    }
+  };
+
   return (
-    <div className="flex flex-1 min-w-0 h-full overflow-hidden">
+    <div className="relative flex flex-1 min-w-0 h-full overflow-hidden">
       <div className="flex flex-1 flex-col min-w-0">
         {/* Top Toolbar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200/80 bg-white/80 px-5 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/80">
-          <div className="flex flex-1 items-center gap-2 min-w-0">
-            <div className="relative flex-1 max-w-sm">
+        <header className="flex min-h-14 shrink-0 flex-col items-stretch gap-2 border-b border-zinc-200/80 bg-white/80 px-3 py-2 backdrop-blur-md dark:border-zinc-800/80 dark:bg-zinc-950/80 sm:px-5 2xl:flex-row 2xl:items-center 2xl:justify-between">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 2xl:flex-1">
+            <div className="relative min-w-[160px] max-w-sm flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
               <input
                 value={search}
@@ -196,7 +258,16 @@ export function HuggingFaceView({
             </select>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 relative">
+          <div className="relative flex w-full shrink-0 items-center justify-end gap-2 2xl:w-auto">
+            <button
+              onClick={loadModels}
+              disabled={loading}
+              title={t("refresh")}
+              aria-label={t("refresh")}
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            </button>
             <button
               onClick={() => setDownloadsOpen((v) => !v)}
               className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors cursor-pointer ${
@@ -321,71 +392,146 @@ export function HuggingFaceView({
               <Loader2 className="h-6 w-6 animate-spin" />
               <span className="text-xs">{t("hfLoading")}</span>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-              {models.map((m) => (
-                <div
-                  key={m.id}
-                  onClick={() => handleSelectModel(m.id)}
-                  className={`flex flex-col justify-between rounded-xl border bg-white p-4 transition-all cursor-pointer dark:bg-zinc-900/60 ${
-                    selectedId === m.id
-                      ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100"
-                      : "border-zinc-200/80 hover:border-zinc-300 hover:shadow-xs dark:border-zinc-800/80 dark:hover:border-zinc-700"
-                  }`}
+          ) : models.length === 0 ? (
+            <div className="flex h-full flex-col items-center justify-center text-center">
+              <Search className="h-8 w-8 text-zinc-300 dark:text-zinc-700" />
+              <h3 className="mt-3 text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                {loadError ? t("hfLoadFailed") : t("hfNoResults")}
+              </h3>
+              <p className="mt-1 max-w-sm text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                {loadError ? t("hfRetryHint") : t("hfNoResultsHint")}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {(search || filter !== "text-to-image") && (
+                  <button
+                    onClick={() => {
+                      setSearch("");
+                      setFilter("");
+                    }}
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+                  >
+                    {t("clearFilters")}
+                  </button>
+                )}
+                <button
+                  onClick={loadModels}
+                  className="rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-[11px] text-zinc-400">{m.author}</p>
-                        <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                          {m.name}
-                        </h3>
-                      </div>
-                      {m.gated && (
-                        <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 flex items-center gap-0.5">
-                          <Lock className="h-2.5 w-2.5" />
-                          Gated
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="mt-2.5 flex flex-wrap gap-1">
-                      {m.pipelineTag && (
-                        <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
-                          {m.pipelineTag}
-                        </span>
-                      )}
-                      {m.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-3.5 flex items-center gap-4 text-[11px] text-zinc-400 tabular-nums">
-                    <span className="flex items-center gap-1">
-                      <Download className="h-3 w-3" />
-                      {m.downloads.toLocaleString()}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Heart className="h-3 w-3" />
-                      {m.likes.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                  {loadError ? t("hfRetry") : t("refresh")}
+                </button>
+              </div>
             </div>
+          ) : (
+            <>
+              <div className="mb-3 flex min-h-5 items-center justify-between gap-3 text-xs text-zinc-500 dark:text-zinc-400">
+                <span className="tabular-nums">
+                  {t("hfLoadedResults")} {models.length} {t("hfResults")}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  {loading && (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      {t("hfRefreshing")}
+                    </>
+                  )}
+                  {loadError && <span className="text-rose-600 dark:text-rose-400">{t("hfLoadFailed")}</span>}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {models.map((m) => {
+                  const license = getHfLicense(m.tags);
+                  const visibleTags = [
+                    ...new Set(m.tags.filter((tag) => tag !== m.pipelineTag && !tag.startsWith("license:"))),
+                  ].slice(0, 3);
+                  const updatedAt = formatHfDate(m.lastModified);
+                  return (
+                    <div
+                      key={m.id}
+                      onClick={() => handleSelectModel(m.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          handleSelectModel(m.id);
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={selectedId === m.id}
+                      className={`flex flex-col justify-between rounded-xl border bg-white p-4 transition-[border-color,box-shadow] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:bg-zinc-900/60 ${
+                        selectedId === m.id
+                          ? "border-zinc-900 ring-1 ring-zinc-900 dark:border-zinc-100 dark:ring-zinc-100"
+                          : "border-zinc-200/80 hover:border-zinc-300 hover:shadow-xs dark:border-zinc-800/80 dark:hover:border-zinc-700"
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-[11px] text-zinc-400">{m.author}</p>
+                            <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                              {m.name}
+                            </h3>
+                          </div>
+                          {m.gated && (
+                            <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 flex items-center gap-0.5">
+                              <Lock className="h-2.5 w-2.5" />
+                              {t("hfGated")}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-2.5 flex flex-wrap gap-1">
+                          {m.pipelineTag && (
+                            <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                              {m.pipelineTag}
+                            </span>
+                          )}
+                          {license && (
+                            <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                              {t("hfLicense")}: {license}
+                            </span>
+                          )}
+                          {visibleTags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="mt-3.5 flex items-center gap-4 text-[11px] text-zinc-400 tabular-nums">
+                        <span className="flex items-center gap-1">
+                          <Download className="h-3 w-3" />
+                          {m.downloads.toLocaleString()}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Heart className="h-3 w-3" />
+                          {m.likes.toLocaleString()}
+                        </span>
+                        {updatedAt && (
+                          <span
+                            className="ml-auto flex min-w-0 items-center gap-1 truncate"
+                            title={`${t("hfUpdated")}: ${updatedAt}`}
+                          >
+                            <Clock3 className="h-3 w-3 shrink-0" />
+                            <span className="truncate">{updatedAt}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </main>
       </div>
 
       {/* Right Detail & File Downloader Drawer */}
       {selectedId && (
-        <aside className="flex h-full w-[420px] shrink-0 flex-col border-l border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-zinc-950">
+        <aside className="absolute inset-y-0 right-0 z-30 flex h-full w-full max-w-[420px] flex-col border-l border-zinc-200/80 bg-white shadow-xl dark:border-zinc-800/80 dark:bg-zinc-950 xl:relative xl:inset-auto xl:z-0 xl:w-[420px] xl:shrink-0 xl:shadow-none">
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200/70 px-4 dark:border-zinc-800/70">
             <div className="min-w-0 pr-2">
               <h2 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
@@ -405,7 +551,9 @@ export function HuggingFaceView({
                 onClick={() => {
                   setSelectedId(null);
                   setDetail(null);
+                  setSelectedFilePaths([]);
                 }}
+                aria-label={t("close")}
                 className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -418,8 +566,57 @@ export function HuggingFaceView({
               <div className="flex h-40 items-center justify-center text-zinc-400">
                 <Loader2 className="h-5 w-5 animate-spin" />
               </div>
+            ) : detailError ? (
+              <div className="flex h-40 flex-col items-center justify-center text-center">
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">{t("hfDetailFailed")}</p>
+                <button
+                  onClick={() => handleSelectModel(selectedId)}
+                  className="mt-3 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 cursor-pointer"
+                >
+                  {t("hfRetry")}
+                </button>
+              </div>
             ) : detail ? (
               <>
+                <div className="grid grid-cols-3 gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+                  <div className="min-w-0 text-center">
+                    <span className="block text-[10px] text-zinc-400">{t("hfDownloads")}</span>
+                    <span className="mt-1 block truncate text-xs font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+                      {detail.downloads.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="min-w-0 text-center">
+                    <span className="block text-[10px] text-zinc-400">{t("hfLikes")}</span>
+                    <span className="mt-1 block truncate text-xs font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+                      {detail.likes.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="min-w-0 text-center">
+                    <span className="block text-[10px] text-zinc-400">{t("hfUpdated")}</span>
+                    <span className="mt-1 block truncate text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                      {formatHfDate(detail.lastModified) || "—"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {detail.gated && (
+                    <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                      {t("hfGated")}
+                    </span>
+                  )}
+                  {getHfLicense(detail.tags) && (
+                    <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                      {t("hfLicense")}: {getHfLicense(detail.tags)}
+                    </span>
+                  )}
+                  {detail.pipelineTag && (
+                    <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                      {detail.pipelineTag}
+                    </span>
+                  )}
+                </div>
+
                 {/* Save Directory Picker */}
                 <div className="space-y-1.5">
                   <label className="block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
@@ -460,45 +657,116 @@ export function HuggingFaceView({
 
                 {/* Model Weight Files */}
                 <div>
-                  <span className="block text-[11px] font-medium uppercase tracking-wider text-zinc-400 mb-2">
-                    {t("hfFiles")} ({detail.files.length})
-                  </span>
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="block text-[11px] font-medium uppercase tracking-wider text-zinc-400">
+                        {t("hfFiles")} ({detail.files.length})
+                      </span>
+                      <span className="text-[10px] text-zinc-400 tabular-nums">
+                        {formatBytes(totalFileSize)} · {filteredFiles.length} {t("hfFilesVisible")}
+                      </span>
+                    </div>
+                    {detail.files.length > 0 && (
+                      <button
+                        onClick={() => {
+                          const visible = new Set(filteredFiles.map((file) => file.path));
+                          setSelectedFilePaths((current) =>
+                            allVisibleFilesSelected
+                              ? current.filter((path) => !visible.has(path))
+                              : [...new Set([...current, ...visible])]
+                          );
+                        }}
+                        disabled={filteredFiles.length === 0}
+                        className="shrink-0 rounded-md px-2 py-1 text-[10px] font-medium text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        {t(allVisibleFilesSelected ? "hfDeselectVisible" : "hfSelectVisible")}
+                      </button>
+                    )}
+                  </div>
                   {detail.files.length === 0 ? (
                     <p className="rounded-xl border border-zinc-200/70 bg-zinc-50 p-4 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50">
                       {t("hfNoFiles")}
                     </p>
                   ) : (
-                    <div className="space-y-1.5">
-                      {detail.files.map((file) => (
-                        <div
-                          key={file.path}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/60 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/50"
+                    <>
+                      <div className="relative mb-2">
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+                        <input
+                          value={fileSearch}
+                          onChange={(event) => setFileSearch(event.target.value)}
+                          placeholder={t("hfSearchFiles")}
+                          aria-label={t("hfSearchFiles")}
+                          className="h-9 w-full rounded-lg border border-zinc-200 bg-zinc-50 pl-8 pr-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                        />
+                      </div>
+                      {selectedDownloadFiles.length > 0 && (
+                        <button
+                          onClick={handleDownloadSelected}
+                          disabled={batchDownloading}
+                          className="mb-2 flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-900 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 cursor-pointer"
                         >
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <FileBox className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                              <span
-                                title={file.path}
-                                className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-200"
+                          {batchDownloading ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" />
+                          )}
+                          {t("hfDownloadSelected")} ({selectedDownloadFiles.length} ·{" "}
+                          {formatBytes(selectedFileSize)})
+                        </button>
+                      )}
+                      {filteredFiles.length === 0 ? (
+                        <p className="rounded-xl border border-zinc-200/70 bg-zinc-50 p-4 text-xs text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50">
+                          {t("hfNoMatchingFiles")}
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {filteredFiles.map((file) => (
+                            <div
+                              key={file.path}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/60 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-900/50"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedFilePaths.includes(file.path)}
+                                onChange={(event) =>
+                                  setSelectedFilePaths((current) =>
+                                    event.target.checked
+                                      ? [...new Set([...current, file.path])]
+                                      : current.filter((path) => path !== file.path)
+                                  )
+                                }
+                                aria-label={`${t("hfSelectFile")}: ${file.path}`}
+                                className="h-4 w-4 shrink-0 accent-zinc-900 dark:accent-white"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <FileBox className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                                  <span
+                                    title={file.path}
+                                    className="truncate text-xs font-medium text-zinc-800 dark:text-zinc-200"
+                                  >
+                                    {file.path}
+                                  </span>
+                                </div>
+                                {file.size > 0 && (
+                                  <span className="text-[10px] text-zinc-400 tabular-nums pl-5">
+                                    {formatBytes(file.size)}
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                onClick={() => handleDownloadFile(file)}
+                                aria-label={`${t("hfDownloadFile")}: ${file.path}`}
+                                title={t("hfDownloadFile")}
+                                className="flex shrink-0 items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 cursor-pointer"
                               >
-                                {file.path}
-                              </span>
+                                <Download className="h-3 w-3" />
+                              </button>
                             </div>
-                            {file.size > 0 && (
-                              <span className="text-[10px] text-zinc-400 tabular-nums pl-5">
-                                {formatBytes(file.size)}
-                              </span>
-                            )}
-                          </div>
-                          <button
-                            onClick={() => handleDownloadFile(file)}
-                            className="flex shrink-0 items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200 cursor-pointer"
-                          >
-                            <Download className="h-3 w-3" />
-                          </button>
+                          ))}
                         </div>
-                      ))}
-                    </div>
+                      )}
+                    </>
                   )}
                 </div>
               </>

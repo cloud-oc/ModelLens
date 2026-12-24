@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FolderOpen,
   Heart,
+  Star,
   X,
 } from "lucide-react";
 import { api } from "../api";
@@ -98,7 +99,7 @@ export function CivitaiDetailDrawer({
   };
 
   return (
-    <aside className="flex h-full w-[420px] shrink-0 flex-col border-l border-zinc-200/80 bg-white dark:border-zinc-800/80 dark:bg-zinc-950">
+    <aside className="absolute inset-y-0 right-0 z-30 flex h-full w-full max-w-[420px] flex-col border-l border-zinc-200/80 bg-white shadow-xl dark:border-zinc-800/80 dark:bg-zinc-950 xl:relative xl:inset-auto xl:z-0 xl:w-[420px] xl:shrink-0 xl:shadow-none">
       {/* Header */}
       <div className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200/70 px-4 dark:border-zinc-800/70">
         <div className="min-w-0 pr-2">
@@ -165,6 +166,36 @@ export function CivitaiDetailDrawer({
             )}
           </div>
         )}
+
+        <div className="grid grid-cols-3 gap-2 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-900/50">
+          <div className="min-w-0 text-center">
+            <span className="flex items-center justify-center gap-1 text-[10px] text-zinc-400">
+              <Download className="h-3 w-3" />
+              {t("civitaiDownloadsCount")}
+            </span>
+            <span className="mt-1 block truncate text-xs font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+              {model.downloadCount.toLocaleString()}
+            </span>
+          </div>
+          <div className="min-w-0 text-center">
+            <span className="flex items-center justify-center gap-1 text-[10px] text-zinc-400">
+              <Heart className="h-3 w-3" />
+              {t("civitaiLikesCount")}
+            </span>
+            <span className="mt-1 block truncate text-xs font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+              {model.thumbsUpCount.toLocaleString()}
+            </span>
+          </div>
+          <div className="min-w-0 text-center">
+            <span className="flex items-center justify-center gap-1 text-[10px] text-zinc-400">
+              <Star className="h-3 w-3" />
+              {t("civitaiRating")}
+            </span>
+            <span className="mt-1 block truncate text-xs font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+              {model.rating > 0 ? model.rating.toFixed(1) : "—"}
+            </span>
+          </div>
+        </div>
 
         {/* Version Selector */}
         {model.versions.length > 0 && (

@@ -20,7 +20,6 @@ pub struct CivitaiSearchParams {
     pub favorites: Option<bool>,
     pub limit: Option<u32>,
     pub cursor: Option<String>,
-    pub page: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -348,18 +347,10 @@ pub async fn search_civitai_models(
     let limit = params.limit.unwrap_or(24).min(100);
     query_pairs.push(("limit".into(), limit.to_string()));
 
-    let has_query = params
-        .query
-        .as_ref()
-        .map(|q| !q.trim().is_empty())
-        .unwrap_or(false);
-
     if let Some(q) = params.query.filter(|s| !s.trim().is_empty()) {
         query_pairs.push(("query".into(), q.trim().to_string()));
-        if let Some(page) = params.page {
-            query_pairs.push(("page".into(), page.to_string()));
-        }
-    } else if let Some(cursor) = params.cursor.filter(|s| !s.is_empty()) {
+    }
+    if let Some(cursor) = params.cursor.filter(|s| !s.is_empty()) {
         query_pairs.push(("cursor".into(), cursor));
     }
 
@@ -413,13 +404,10 @@ pub async fn search_civitai_models(
         .unwrap_or_default();
 
     let meta = body.get("metadata");
-    let next_cursor = if !has_query {
-        meta.and_then(|m| m.get("nextCursor"))
-            .and_then(|x| x.as_str())
-            .map(|s| s.to_string())
-    } else {
-        None
-    };
+    let next_cursor = meta
+        .and_then(|m| m.get("nextCursor"))
+        .and_then(|x| x.as_str())
+        .map(|s| s.to_string());
     let current_page = meta
         .and_then(|m| m.get("currentPage"))
         .and_then(|x| x.as_u64())

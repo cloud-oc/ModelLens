@@ -120,7 +120,6 @@ export interface CivitaiSearchParams {
   favorites?: boolean;
   limit?: number;
   cursor?: string;
-  page?: number;
 }
 
 export interface CivitaiFileSummary {

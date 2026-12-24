@@ -9,6 +9,7 @@ import {
   Plus,
   Settings,
   Tag,
+  Wrench,
 } from "lucide-react";
 import type { ModelSource, SubdirectoryItem } from "../types";
 
@@ -32,7 +33,7 @@ interface SidebarProps {
   onSelectSource: (id: string) => void;
   onSelectCategory: (cat: string | undefined) => void;
   onSelectDirectory: (dir: string | null) => void;
-  onOpenSettings: (tab?: "sources" | "general" | "cache" | "about") => void;
+  onOpenSettings: (tab?: "sources" | "general" | "tools" | "cache" | "about") => void;
 }
 
 export function Sidebar({
@@ -97,6 +98,14 @@ export function Sidebar({
 
       {/* Scrollable Navigation */}
       <div className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-5">
+        <button
+          onClick={() => onOpenSettings("tools")}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium text-zinc-600 transition-colors hover:bg-zinc-200/60 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100 cursor-pointer"
+        >
+          <Wrench className="h-3.5 w-3.5 shrink-0" />
+          <span>{t("navTools")}</span>
+        </button>
+
         {/* Data Sources Section */}
         <div>
           <div className="flex items-center justify-between px-2 mb-1.5">

@@ -64,7 +64,7 @@ export function App() {
   const [loading, setLoading] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<"sources" | "general" | "cache" | "about">("sources");
+  const [settingsTab, setSettingsTab] = useState<"sources" | "general" | "tools" | "cache" | "about">("sources");
   const [crawlModalOpen, setCrawlModalOpen] = useState(false);
   const [crawlStatus, setCrawlStatus] = useState<CrawlStatus>(DEFAULT_CRAWL);
   const [toast, setToast] = useState<{ msg: string; type: "info" | "error" } | null>(null);

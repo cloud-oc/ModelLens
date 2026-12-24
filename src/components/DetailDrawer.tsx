@@ -491,6 +491,23 @@ export function DetailDrawer({
                     </div>
                   </div>
                 )}
+                {Object.keys(stInfo.rawMetadata).length > 0 && (
+                  <details className="border-t border-zinc-200/70 pt-2 dark:border-zinc-800/70">
+                    <summary className="cursor-pointer text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
+                      {t("allSafetensorsMetadata")}
+                    </summary>
+                    <dl className="mt-2 max-h-48 space-y-2 overflow-auto">
+                      {Object.entries(stInfo.rawMetadata).map(([key, value]) => (
+                        <div key={key}>
+                          <dt className="text-[10px] text-zinc-400">{key}</dt>
+                          <dd className="whitespace-pre-wrap break-words text-[10px] leading-relaxed text-zinc-700 dark:text-zinc-300">
+                            {value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
+                )}
               </div>
             )}
 
