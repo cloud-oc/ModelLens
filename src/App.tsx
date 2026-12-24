@@ -384,9 +384,7 @@ export function App() {
         <main className="flex-1 overflow-y-auto p-5">
           {config.modelSources.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-zinc-200 bg-zinc-900 text-lg font-bold tracking-tighter text-white shadow-xs dark:border-zinc-800 dark:bg-white dark:text-zinc-950">
-                ML
-              </div>
+              <img src="/modellens-icon.svg" alt="" className="h-14 w-14" />
               <h2 className="mt-4 text-base font-semibold text-zinc-900 dark:text-zinc-100">
                 {t("noSourcesTitle")}
               </h2>

@@ -55,9 +55,7 @@ export function Sidebar({
     <aside className="flex h-full w-60 shrink-0 flex-col border-r border-zinc-200/80 bg-zinc-50/70 dark:border-zinc-800/80 dark:bg-zinc-950/60 select-none">
       {/* Brand Header */}
       <div className="flex h-14 items-center gap-2.5 px-4 border-b border-zinc-200/60 dark:border-zinc-800/60">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-[11px] font-bold tracking-tighter text-white dark:bg-white dark:text-zinc-950 shadow-xs">
-          ML
-        </div>
+        <img src="/modellens-icon.svg" alt="" className="h-7 w-7 shrink-0" />
         <div className="flex flex-col">
           <span className="text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 leading-none">
             {t("appName")}

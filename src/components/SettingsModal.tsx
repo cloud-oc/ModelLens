@@ -795,9 +795,7 @@ export function SettingsModal({
             {/* ABOUT TAB */}
             {tab === "about" && (
               <div className="flex flex-col items-center justify-center py-8 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-zinc-900 text-base font-bold tracking-tighter text-white dark:bg-white dark:text-zinc-950 shadow-sm">
-                  ML
-                </div>
+                <img src="/modellens-icon.svg" alt="" className="h-12 w-12" />
                 <h3 className="mt-3 text-base font-semibold text-zinc-900 dark:text-zinc-100">
                   ModelLens
                 </h3>
